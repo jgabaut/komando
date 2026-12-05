@@ -39,7 +39,7 @@
 
 #define KMD_MAJOR 0
 #define KMD_MINOR 4
-#define KMD_PATCH 1
+#define KMD_PATCH 2
 
 /**
  * Defines current API version number from KLS_MAJOR, KLS_MINOR and KLS_PATCH.
@@ -51,7 +51,7 @@ static const int KOMANDO_API_VERSION_INT =
 /**
  * Defines current API version string.
  */
-static const char KOMANDO_API_VERSION_STRING[] = "0.4.1"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
+static const char KOMANDO_API_VERSION_STRING[] = "0.4.2"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
 
 #ifndef KMD_HAS_KOLISEO
 typedef struct Komando {
@@ -244,6 +244,9 @@ Komando new_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kls_t) {
         assert(args[i] != NULL);
         // Komando_push_t(res, (char*)args[i]);
         char* buf = KLS_PUSH_ARR_T(kls_t, char, strlen(args[i])+1);
+        if (!buf) {
+            return (Komando){0};
+        }
         memcpy(buf, args[i], strlen(args[i]) +1);
         Komando_push_t(res, buf);
     }
@@ -256,12 +259,18 @@ Komando new_shell_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kl
     assert(kls_t != NULL);
 #ifndef _WIN32
     char** sh_args = KLS_PUSH_ARR_T(kls_t, char*, argc+2);
+    if (!sh_args) {
+        return (Komando){0};
+    }
 
     sh_args[0] = "sh";
     sh_args[1] = "-exc";
 
     for (size_t i = 2; i < argc+2; i++) {
         sh_args[i] = KLS_PUSH_ARR_T(kls_t, char, strlen(args[i-2]) +1);
+        if (!sh_args[i]) {
+            return (Komando){0};
+        }
         memcpy(sh_args[i], args[i-2], strlen(args[i-2]) +1);
     }
     Komando res = new_command_kls_t(argc+2, (const char**)sh_args, kls_t);
@@ -272,6 +281,9 @@ Komando new_shell_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kl
     }
 
     char* cmdline = KLS_PUSH_ARR_T(kls_t, char, total_len + 1);
+    if (!cmdline) {
+        return (Komando){0};
+    }
     cmdline[0] = '\0';
     for (size_t i = 0; i < argc; i++) {
         const char* arg = args[i];
@@ -285,6 +297,9 @@ Komando new_shell_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kl
     }
 
     char** sh_args = KLS_PUSH_ARR_T(kls_t, char*, 4);
+    if (!sh_args) {
+        return (Komando){0};
+    }
     sh_args[0] = "cmd.exe";
     sh_args[1] = "/C";
     sh_args[2] = cmdline;
