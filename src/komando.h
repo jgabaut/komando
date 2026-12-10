@@ -1,7 +1,7 @@
 // jgabaut @ github.com/jgabaut
 // SPDX-License-Identifier: GPL-3.0-only
 /*
-    Copyright (C) 2024 jgabaut
+    Copyright (C) 2024-2026 jgabaut
 
     This program is free software: you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -18,6 +18,9 @@
 #ifndef KOMANDO_H_
 #define KOMANDO_H_
 #ifdef KMD_HAS_KOLISEO
+#ifndef KLS_PARANOID
+#define KLS_PARANOID
+#endif
 #include "../koliseo/src/koliseo.h"
 
 #define DARRAY_T char*
@@ -39,7 +42,7 @@
 
 #define KMD_MAJOR 0
 #define KMD_MINOR 4
-#define KMD_PATCH 2
+#define KMD_PATCH 3
 
 /**
  * Defines current API version number from KLS_MAJOR, KLS_MINOR and KLS_PATCH.
@@ -51,7 +54,7 @@ static const int KOMANDO_API_VERSION_INT =
 /**
  * Defines current API version string.
  */
-static const char KOMANDO_API_VERSION_STRING[] = "0.4.2"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
+static const char KOMANDO_API_VERSION_STRING[] = "0.4.3"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
 
 #ifndef KMD_HAS_KOLISEO
 typedef struct Komando {

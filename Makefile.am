@@ -9,7 +9,7 @@ komando_SOURCES = src/main.c koliseo/src/koliseo.c
 komando_plain_SOURCES = src/main_plain.c
 LDADD = $(KOMANDO_LDFLAGS)
 AM_LDFLAGS = -O2
-AM_CFLAGS = $(KOMANDO_CFLAGS) -O2 -Werror -Wpedantic -Wall
+AM_CFLAGS = $(KOMANDO_CFLAGS) -O2 -Werror -Wpedantic -Wall -DKLS_PARANOID
 if DEBUG_BUILD
 AM_LDFLAGS += -ggdb -O0
 AM_CFLAGS +=
