@@ -14,11 +14,11 @@ int main(int argc, char** argv) {
     Koliseo_Temp* kls_t = kls_temp_start(k);
 
     Komando cmd = new_shell_command(2, args, kls_t);
-    bool res = run_command_sync(cmd);
+    bool res = run_command_sync(&cmd);
     printf("Res: {%s}\n", res ? "ok" : "fail");
 
     Komando kmd = new_shell_command_kls_t(2, args, kls_t);
-    res = run_command_sync(kmd);
+    res = run_command_sync(&kmd);
     printf("Res: {%s}\n", res ? "ok" : "fail");
 
 #ifndef _WIN32
@@ -33,7 +33,21 @@ int main(int argc, char** argv) {
     Komando foo_kmd = new_command_kls_t(3, foo_args, kls_t);
 #endif // _WIN32
 
-    res = run_command_sync(foo_kmd);
+    res = run_command_sync(&foo_kmd);
+    printf("Res: {%s}\n", res ? "ok" : "fail");
+
+    Komando* kls_kmd = Komando_init_t(kls_t);
+
+    if (!Komando_push_t(kls_kmd, "echo")) {
+        kls_free(k);
+        return 1;
+    }
+    if (!Komando_push_t(kls_kmd, "foo")) {
+        kls_free(k);
+        return 1;
+    }
+
+    res = run_command_sync(kls_kmd);
     printf("Res: {%s}\n", res ? "ok" : "fail");
 
     kls_temp_end(kls_t);

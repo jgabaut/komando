@@ -41,8 +41,8 @@
 #include <errno.h>
 
 #define KMD_MAJOR 0
-#define KMD_MINOR 4
-#define KMD_PATCH 3
+#define KMD_MINOR 5
+#define KMD_PATCH 0
 
 /**
  * Defines current API version number from KLS_MAJOR, KLS_MINOR and KLS_PATCH.
@@ -54,12 +54,13 @@ static const int KOMANDO_API_VERSION_INT =
 /**
  * Defines current API version string.
  */
-static const char KOMANDO_API_VERSION_STRING[] = "0.4.3"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
+static const char KOMANDO_API_VERSION_STRING[] = "0.5.0"; /**< Represents current version with MAJOR.MINOR.PATCH format.*/
 
 #ifndef KMD_HAS_KOLISEO
 typedef struct Komando {
     char** args;
     size_t argc;
+    size_t capacity;
 } Komando;
 #endif // KMD_HAS_KOLISEO
 
@@ -98,17 +99,17 @@ Komando new_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kls_t);
 Komando new_shell_command_kls_t(size_t argc, const char** args, Koliseo_Temp* kls_t);
 Komando cmd_from_strings(const char** strings, size_t tot_strings, bool* success, Koliseo_Temp* kls_t);
 #endif // KMD_HAS_KOLISEO
-Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc);
-Kmd_Process kmd__run_command_async_fp(Komando c, FILE* fdin, FILE* fdout, FILE* fderr, KmdLoc loc);
-Kmd_Process kmd__run_command_async(Komando c, KmdLoc loc);
+Kmd_Process kmd__run_command_async_fd(Komando* c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc);
+Kmd_Process kmd__run_command_async_fp(Komando* c, FILE* fdin, FILE* fdout, FILE* fderr, KmdLoc loc);
+Kmd_Process kmd__run_command_async(Komando* c, KmdLoc loc);
 #define run_command_async(cmd) kmd__run_command_async((cmd), KMD_HERE)
 #define run_command_async_fd(cmd, fdin, fdout, fderr) kmd__run_command_async_fd((cmd), (fdin), (fdout), (fderr), KMD_HERE)
 #define run_command_async_fp(cmd, fin, fout, ferr) kmd__run_command_async_fp((cmd), (fin), (fout), (ferr), KMD_HERE)
 bool kmd__command_wait(Kmd_Process p, KmdLoc loc);
 #define command_wait(p) kmd__command_wait((p), KMD_HERE)
-bool kmd__run_command_sync_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc);
-bool kmd__run_command_sync_fp(Komando c, FILE* fdin, FILE* fdout, FILE* fderr, KmdLoc loc);
-bool kmd__run_command_sync(Komando c, KmdLoc loc);
+bool kmd__run_command_sync_fd(Komando* c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc);
+bool kmd__run_command_sync_fp(Komando* c, FILE* fdin, FILE* fdout, FILE* fderr, KmdLoc loc);
+bool kmd__run_command_sync(Komando* c, KmdLoc loc);
 #define run_command_sync(cmd) kmd__run_command_sync((cmd), KMD_HERE)
 #define run_command_sync_fd(cmd, fdin, fdout, fderr) kmd__run_command_sync_fd((cmd), (fdin), (fdout), (fderr), KMD_HERE)
 #define run_command_sync_fp(cmd, fin, fout, ferr) kmd__run_command_sync_fp((cmd), (fin), (fout), (ferr), KMD_HERE)
@@ -118,7 +119,7 @@ bool kmd__run_command_sync(Komando c, KmdLoc loc);
 
 void kmd_print_stream_to_file(int source, FILE* dest);
 int kmd_compare_stream_to_file(int source, const char *filepath);
-bool kmd__run_command_checked(Komando c, bool* matched, bool record, const char* stdout_filename, const char* stderr_filename, KmdLoc loc);
+bool kmd__run_command_checked(Komando* c, bool* matched, bool record, const char* stdout_filename, const char* stderr_filename, KmdLoc loc);
 
 #define run_command_checked(c, matched, record, stdout_filename, stderr_filename) kmd__run_command_checked((c), (matched), (record), (stdout_filename), (stderr_filename), KMD_HERE)
 #endif // KOMANDO_H_
@@ -163,6 +164,7 @@ Komando new_command(size_t argc, const char** args) {
         res.args[i] = strdup(args[i]);
     }
     res.args[argc] = NULL;
+    res.capacity = argc+1;
     return res;
 }
 
@@ -321,43 +323,69 @@ Komando cmd_from_strings(const char** strings, size_t tot_strings, bool* success
 }
 #endif // KMD_HAS_KOLISEO
 
-Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc) {
+Kmd_Process kmd__run_command_async_fd(Komando* c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc) {
     if (euser_is_root()) {
         fprintf(stderr, "[ %s:%i at %s() ] %s():    Can't run commands as root.\n", loc.file, loc.line, loc.func, __func__);
         return KMD_PROCESS_INVALID;
     }
 #ifndef KMD_HAS_KOLISEO
     // Komando check
-    if (c.argc < 1) {
-        fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, not enough arguments: {%zu}.\n", loc.file, loc.line, loc.func, __func__, c.argc);
+    if (c->argc < 1) {
+        fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, not enough arguments: {%zu}.\n", loc.file, loc.line, loc.func, __func__, c->argc);
         return KMD_PROCESS_INVALID;
     } else {
-        for (size_t i = 0; i < c.argc -1; i++) {
-            if (c.args[i] == NULL) {
+        for (size_t i = 0; i < c->argc -1; i++) {
+            if (c->args[i] == NULL) {
                 fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, argument #{%zu} was NULL.\n", loc.file, loc.line, loc.func, __func__, i);
                 return KMD_PROCESS_INVALID;
             }
         }
-        if (c.args[c.argc-1] != NULL) {
-            fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, arguments array is not NULL terminated. #{%zu} was not NULL.\n", loc.file, loc.line, loc.func, __func__, c.argc);
+        if (c->args[c->argc-1] != NULL) {
+            if (c->capacity < c->argc) {
+                size_t new_cap = c->capacity+1;
+                c->args = realloc(c->args, new_cap);
+                if (!c->args) {
+                    fprintf(stderr, "[ %s:%i at %s() ] %s(): failed realloc.\n", loc.file, loc.line, loc.func, __func__);
+                    return KMD_PROCESS_INVALID;
+                }
+                c->capacity = new_cap;
+            }
+            c->argc = c->argc+1;
+            c->args[c->argc-1] = NULL;
+#if 0
+            fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, arguments array is not NULL terminated. #{%zu} was not NULL.\n", loc.file, loc.line, loc.func, __func__, c->argc);
             return KMD_PROCESS_INVALID;
+#endif
         }
     }
 #else
     // Komando check
-    if (c.count < 1) {
-        fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, not enough arguments: {%zu}.\n", loc.file, loc.line, loc.func, __func__, c.count);
+    if (c->count < 1) {
+        fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, not enough arguments: {%zu}.\n", loc.file, loc.line, loc.func, __func__, c->count);
         return KMD_PROCESS_INVALID;
     } else {
-        for (size_t i = 0; i < c.count-1; i++) {
-            if (c.items[i] == NULL) {
+        for (size_t i = 0; i < c->count-1; i++) {
+            if (c->items[i] == NULL) {
                 fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, argument #{%zu} was NULL.\n", loc.file, loc.line, loc.func, __func__, i);
                 return KMD_PROCESS_INVALID;
             }
         }
-        if (c.items[c.count-1] != NULL) {
-            fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, arguments array is not NULL terminated. #{%zu} was not NULL.\n", loc.file, loc.line, loc.func, __func__, c.count);
+        if (c->items[c->count-1] != NULL) {
+            if (c->use_temp) {
+                if (!Komando_push_t(c, NULL)) {
+                    fprintf(stderr, "[ %s:%i at %s() ] %s(): failed extension.\n", loc.file, loc.line, loc.func, __func__);
+                    return KMD_PROCESS_INVALID;
+                }
+            } else {
+                if (!Komando_push(c, NULL)) {
+                    fprintf(stderr, "[ %s:%i at %s() ] %s(): failed extension.\n", loc.file, loc.line, loc.func, __func__);
+                    return KMD_PROCESS_INVALID;
+                }
+            }
+#if 0
+            fprintf(stderr, "[ %s:%i at %s() ] %s(): Komando malformed, arguments array is not NULL terminated. #{%zu} was not NULL.\n", loc.file, loc.line, loc.func, __func__, c->count);
             return KMD_PROCESS_INVALID;
+#endif
         }
     }
 #endif // KMD_HAS_KOLISEO
@@ -370,13 +398,13 @@ Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Km
 
 #ifndef KMD_HAS_KOLISEO
     if (child_pid < 0) {
-        fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not fork for command {%s}.\n", loc.file, loc.line, loc.func, __func__, c.args[0]);
+        fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not fork for command {%s}.\n", loc.file, loc.line, loc.func, __func__, c->args[0]);
         exit(EXIT_FAILURE);
     } else if (child_pid == 0) {
 
-        int exec_res = execvp(c.args[0], c.args);
+        int exec_res = execvp(c->args[0], c->args);
         if (exec_res < 0) {
-            fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not exec for command {%s}. {%s}.\n", loc.file, loc.line, loc.func, __func__, c.args[0], strerror(errno));
+            fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not exec for command {%s}. {%s}.\n", loc.file, loc.line, loc.func, __func__, c->args[0], strerror(errno));
             exit(EXIT_FAILURE);
         }
         assert(false && "UNREACHABLE");
@@ -384,30 +412,30 @@ Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Km
     return child_pid;
 #else
     if (child_pid < 0) {
-        fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not fork for command {%s}.\n", loc.file, loc.line, loc.func, __func__, c.items[0]);
+        fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not fork for command {%s}.\n", loc.file, loc.line, loc.func, __func__, c->items[0]);
         exit(EXIT_FAILURE);
     } else if (child_pid == 0) {
         if (fdin) {
             if (dup2(*fdin, STDIN_FILENO) < 0) {
-                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fdin for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c.items[0], strerror(errno));
+                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fdin for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c->items[0], strerror(errno));
                 exit(EXIT_FAILURE);
             }
         }
         if (fdout) {
             if (dup2(*fdout, STDOUT_FILENO) < 0) {
-                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fdout for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c.items[0], strerror(errno));
+                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fdout for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c->items[0], strerror(errno));
                 exit(EXIT_FAILURE);
             }
         }
         if (fderr) {
             if (dup2(*fderr, STDERR_FILENO) < 0) {
-                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fderr for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c.items[0], strerror(errno));
+                fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not dup2 fderr for command {%s}, {%s}\n", loc.file, loc.line, loc.func, __func__, c->items[0], strerror(errno));
                 exit(EXIT_FAILURE);
             }
         }
-        int exec_res = execvp(c.items[0], c.items);
+        int exec_res = execvp(c->items[0], c->items);
         if (exec_res < 0) {
-            fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not exec for command {%s}. {%s}.\n", loc.file, loc.line, loc.func, __func__, c.items[0], strerror(errno));
+            fprintf(stderr, "[ %s:%i at %s() ] %s(): Could not exec for command {%s}. {%s}.\n", loc.file, loc.line, loc.func, __func__, c->items[0], strerror(errno));
             exit(EXIT_FAILURE);
         }
         assert(false && "UNREACHABLE");
@@ -417,34 +445,34 @@ Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Km
 #else
     size_t total_len = 0;
 #ifndef KMD_HAS_KOLISEO
-    for (size_t i = 0; i < c.argc-1; i++) {
-        total_len += strlen(c.args[i]) + 3; // quotes + space
+    for (size_t i = 0; i < c->argc-1; i++) {
+        total_len += strlen(c->args[i]) + 3; // quotes + space
     }
     char* cmdline = malloc(total_len + 1);
     memset(cmdline, 0, total_len+1);
     if (!cmdline) return NULL;
     cmdline[0] = '\0';
 
-    for (size_t i = 0; i < c.argc-1; i++) {
+    for (size_t i = 0; i < c->argc-1; i++) {
         strcat(cmdline, "\"");
-        strcat(cmdline, c.args[i]);
+        strcat(cmdline, c->args[i]);
         strcat(cmdline, "\"");
-        if (i < c.argc - 1) strcat(cmdline, " ");
+        if (i < c->argc - 1) strcat(cmdline, " ");
     }
 #else
-    for (size_t i = 0; i < c.count-1; i++) {
-        total_len += strlen(c.items[i]) + 3; // quotes + space
+    for (size_t i = 0; i < c->count-1; i++) {
+        total_len += strlen(c->items[i]) + 3; // quotes + space
     }
     char* cmdline = malloc(total_len + 1);
     memset(cmdline, 0, total_len+1);
     if (!cmdline) return NULL;
     cmdline[0] = '\0';
 
-    for (size_t i = 0; i < c.count-1; i++) {
+    for (size_t i = 0; i < c->count-1; i++) {
         strcat(cmdline, "\"");
-        strcat(cmdline, c.items[i]);
+        strcat(cmdline, c->items[i]);
         strcat(cmdline, "\"");
-        if (i < c.count - 1) strcat(cmdline, " ");
+        if (i < c->count - 1) strcat(cmdline, " ");
     }
 #endif // KMD_HAS_KOLISEO
 
@@ -495,7 +523,7 @@ Kmd_Process kmd__run_command_async_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Km
     //We're not freeing the strings in case the command wants to run again
 }
 
-Kmd_Process kmd__run_command_async_fp(Komando c, FILE* fin, FILE* fout, FILE* ferr, KmdLoc loc) {
+Kmd_Process kmd__run_command_async_fp(Komando* c, FILE* fin, FILE* fout, FILE* ferr, KmdLoc loc) {
     Kmd_Fd fdin = {0};
     Kmd_Fd fdout = {0};
     Kmd_Fd fderr = {0};
@@ -557,7 +585,7 @@ Kmd_Process kmd__run_command_async_fp(Komando c, FILE* fin, FILE* fout, FILE* fe
         loc);
 }
 
-Kmd_Process kmd__run_command_async(Komando c, KmdLoc loc) {
+Kmd_Process kmd__run_command_async(Komando* c, KmdLoc loc) {
     return kmd__run_command_async_fd(c, NULL, NULL, NULL, loc);
 }
 
@@ -608,19 +636,19 @@ bool kmd__command_wait(Kmd_Process p, KmdLoc loc) {
 #endif // _WIN32
 }
 
-bool kmd__run_command_sync_fd(Komando c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc) {
+bool kmd__run_command_sync_fd(Komando* c, Kmd_Fd* fdin, Kmd_Fd* fdout, Kmd_Fd* fderr, KmdLoc loc) {
     Kmd_Process p = kmd__run_command_async_fd(c, fdin, fdout, fderr, loc);
     bool res = kmd__command_wait(p, loc);
     return res;
 }
 
-bool kmd__run_command_sync_fp(Komando c, FILE* fin, FILE* fout, FILE* ferr, KmdLoc loc) {
+bool kmd__run_command_sync_fp(Komando* c, FILE* fin, FILE* fout, FILE* ferr, KmdLoc loc) {
     Kmd_Process p = kmd__run_command_async_fp(c, fin, fout, ferr, loc);
     bool res = kmd__command_wait(p, loc);
     return res;
 }
 
-bool kmd__run_command_sync(Komando c, KmdLoc loc) {
+bool kmd__run_command_sync(Komando* c, KmdLoc loc) {
     return kmd__run_command_sync_fd(c, NULL, NULL, NULL, loc);
 }
 
@@ -671,7 +699,7 @@ int kmd_compare_stream_to_file(int source, const char *filepath)
     return 1; // contents match
 }
 
-bool kmd__run_command_checked(Komando c, bool* matched, bool record, const char* stdout_filename, const char* stderr_filename, KmdLoc loc) {
+bool kmd__run_command_checked(Komando* c, bool* matched, bool record, const char* stdout_filename, const char* stderr_filename, KmdLoc loc) {
     FILE* fout = tmpfile();
     if (!fout) {
         fprintf(stderr, "[ %s:%i ] %s(): tmpfile() failed.\n",

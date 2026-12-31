@@ -10,7 +10,7 @@ int main(int argc, char** argv) {
     };
 
     Komando cmd = new_shell_command(2, args);
-    bool res = run_command_sync(cmd);
+    bool res = run_command_sync(&cmd);
     printf("Res: {%s}\n", res ? "ok" : "fail");
     free_command(&cmd);
 
@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     Komando foo_cmd = new_command(3, foo_args);
 #endif // _WIN32
 
-    res = run_command_sync(foo_cmd);
+    res = run_command_sync(&foo_cmd);
     printf("Res: {%s}\n", res ? "ok" : "fail");
     free_command(&foo_cmd);
 
